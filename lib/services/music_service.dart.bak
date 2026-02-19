@@ -1,0 +1,272 @@
+import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:audio_session/audio_session.dart';
+import 'file_service.dart';
+
+class MusicService extends ChangeNotifier {
+  final AudioPlayer _player = AudioPlayer();
+  List<SynoFile> _playlist = [];
+  int _currentIndex = -1;
+  bool _isPlaying = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  LoopMode _loopMode = LoopMode.off;
+  bool _shuffled = false;
+
+  AudioPlayer get player => _player;
+  List<SynoFile> get playlist => _playlist;
+  int get currentIndex => _currentIndex;
+  bool get isPlaying => _isPlaying;
+  Duration get position => _position;
+  Duration get duration => _duration;
+  LoopMode get loopMode => _loopMode;
+  bool get shuffled => _shuffled;
+  SynoFile? get currentSong =>
+      _currentIndex >= 0 && _currentIndex < _playlist.length
+          ? _playlist[_currentIndex]
+          : null;
+
+  MusicService() {
+    _initAudio();
+  }
+
+  Future<void> _initAudio() async {
+    try {
+      debugPrint('AudioSession 초기화 중...');
+      // 오디오 세션 설정
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+
+      // 오디오 포커스 요청
+      session.becomingNoisyEventStream.listen((_) {
+        debugPrint('이어폰 분리 감지 - 일시정지');
+        _player.pause();
+      });
+
+      debugPrint('AudioSession 설정 완료');
+    } catch (e) {
+      debugPrint('AudioSession 설정 오류: $e');
+    }
+
+    // 상태 스트림 구독
+    _player.playerStateStream.listen((state) {
+      debugPrint('Player 상태 변경: \${state.processingState}, 재생중: \${state.playing}');
+      _isPlaying = state.playing;
+      notifyListeners();
+    }, onError: (e) {
+      debugPrint('Player 상태 스트림 오류: \$e');
+    });
+
+    _player.positionStream.listen((pos) {
+      _position = pos;
+      notifyListeners();
+    }, onError: (e) {
+      debugPrint('Position 스트림 오류: \$e');
+    });
+
+    _player.durationStream.listen((dur) {
+      debugPrint('Duration 변경: \$dur');
+      _duration = dur ?? Duration.zero;
+      notifyListeners();
+    }, onError: (e) {
+      debugPrint('Duration 스트림 오류: \$e');
+    });
+
+    _player.playbackEventStream.listen((event) {
+      debugPrint('Playback 이벤트: \${event.toString()}');
+    }, onError: (Object e, StackTrace st) {
+      debugPrint('❌ Playback 오류: \$e');
+      debugPrint('스택 트레이스: \$st');
+    });
+
+    // 곡이 끝났을 때 다음 곡
+    _player.currentIndexStream.listen((index) {
+      if (index != null) {
+        debugPrint('현재 인덱스 변경: \$index');
+        _currentIndex = index;
+        notifyListeners();
+      }
+    });
+  }
+
+  // 플레이리스트 설정 후 재생
+  Future<void> playPlaylist(
+    List<SynoFile> songs,
+    int startIndex,
+    String baseUrl,
+    String sid,
+  ) async {
+    if (songs.isEmpty) {
+      debugPrint('❌ 플레이리스트가 비어있습니다!');
+      return;
+    }
+    
+    _playlist = songs;
+    _currentIndex = startIndex.clamp(0, songs.length - 1);
+
+    try {
+      debugPrint('=== 음악 재생 시작 ===');
+      debugPrint('플레이리스트: \${songs.length}곡');
+      debugPrint('시작 인덱스: \$startIndex');
+      debugPrint('Base URL: "\$baseUrl"');
+      debugPrint('Session ID: "\$sid"');
+      
+      if (baseUrl.isEmpty) {
+        debugPrint('❌ 치명적 오류: baseUrl이 비어있습니다!');
+        return;
+      }
+      if (sid.isEmpty) {
+        debugPrint('❌ 치명적 오류: 세션 ID가 비어있습니다!');
+        return;
+      }
+
+      // 기존 재생 중지
+      debugPrint('기존 플레이어 중지 중...');
+      await _player.stop();
+      await _player.seek(Duration.zero);
+      debugPrint('플레이어 중지 완료');
+
+      final audioSources = <AudioSource>[];
+      
+      for (var i = 0; i < songs.length; i++) {
+        final song = songs[i];
+        debugPrint('--- 곡 \$i: \${song.name} ---');
+        
+        // URL 인코딩 - 경로의 각 부분을 개별적으로 인코딩
+        final encodedPath = song.path.split('/').map((segment) {
+          if (segment.isEmpty) return segment;
+          return Uri.encodeComponent(segment);
+        }).join('/');
+
+        // 시놀로지 FileStation Download API URL
+        final url = '\$baseUrl/webapi/entry.cgi'
+            '?api=SYNO.FileStation.Download'
+            '&version=2'
+            '&method=download'
+            '&path=\$encodedPath'
+            '&mode=open'
+            '&_sid=\$sid';
+
+        debugPrint('URL: \$url');
+
+        try {
+          final uri = Uri.parse(url);
+          
+          // MediaItem 없이 순수 AudioSource.uri 사용
+          audioSources.add(AudioSource.uri(uri));
+          debugPrint('AudioSource 추가 성공');
+        } catch (e) {
+          debugPrint('❌ URI 파싱 실패: \$e');
+        }
+      }
+
+      if (audioSources.isEmpty) {
+        debugPrint('❌ AudioSource가 비어있습니다!');
+        return;
+      }
+
+      debugPrint('총 \${audioSources.length}개 AudioSource 생성 완료');
+      
+      await _player.setAudioSource(
+        ConcatenatingAudioSource(children: audioSources),
+        initialIndex: _currentIndex,
+      );
+
+      debugPrint('✅ AudioSource 설정 완료! 재생 시작...');
+      
+      await _player.play();
+      
+      debugPrint('✅ 재생 시작 완료!');
+      _isPlaying = true;
+      notifyListeners();
+    } catch (e, stackTrace) {
+      debugPrint('❌❌❌ 음악 재생 치명적 오류 ❌❌❌');
+      debugPrint('오류: \$e');
+      debugPrint('스택: \$stackTrace');
+      _isPlaying = false;
+      notifyListeners();
+    }
+  }
+
+  // 단일 곡 재생
+  Future<void> playSingle(SynoFile song, String baseUrl, String sid) async {
+    await playPlaylist([song], 0, baseUrl, sid);
+  }
+
+  // 재생/일시정지
+  Future<void> togglePlay() async {
+    if (_player.playing) {
+      await _player.pause();
+    } else {
+      await _player.play();
+    }
+  }
+
+  // 다음 곡
+  Future<void> next() async {
+    await _player.seekToNext();
+  }
+
+  // 이전 곡
+  Future<void> previous() async {
+    if (_position.inSeconds > 3) {
+      await _player.seek(Duration.zero);
+    } else {
+      await _player.seekToPrevious();
+    }
+  }
+
+  // 위치 이동
+  Future<void> seek(Duration position) async {
+    await _player.seek(position);
+  }
+
+  // 반복 모드
+  Future<void> cycleLoopMode() async {
+    switch (_loopMode) {
+      case LoopMode.off:
+        _loopMode = LoopMode.all;
+        await _player.setLoopMode(LoopMode.all);
+        break;
+      case LoopMode.all:
+        _loopMode = LoopMode.one;
+        await _player.setLoopMode(LoopMode.one);
+        break;
+      case LoopMode.one:
+        _loopMode = LoopMode.off;
+        await _player.setLoopMode(LoopMode.off);
+        break;
+    }
+    notifyListeners();
+  }
+
+  // 셔플
+  Future<void> toggleShuffle() async {
+    _shuffled = !_shuffled;
+    await _player.setShuffleModeEnabled(_shuffled);
+    notifyListeners();
+  }
+
+  // 파일명에서 제목 추출 (확장자 제거)
+  String _cleanTitle(String filename) {
+    final lastDot = filename.lastIndexOf('.');
+    if (lastDot > 0) return filename.substring(0, lastDot);
+    return filename;
+  }
+
+  // 시간 포맷 (예: 3:45)
+  static String formatDuration(Duration d) {
+    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (d.inHours > 0) {
+      return '\${d.inHours}:\$minutes:\$seconds';
+    }
+    return '\$minutes:\$seconds';
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+}

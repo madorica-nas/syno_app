@@ -1,0 +1,61 @@
+name: syno_app
+description: Synology Personal NAS App - 파일관리 + 뮤직 + 영상 통합 앱
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # HTTP 통신 (시놀로지 API 연결)
+  http: ^1.2.0
+  dio: ^5.4.0
+
+  # 미디어 재생
+  just_audio: ^0.9.40              # 음악 재생
+  audio_service: ^0.18.15          # 백그라운드 재생 및 알림
+  audio_session: ^0.1.18          # 오디오 세션 관리
+  wakelock_plus: ^1.2.5            # 백그라운드 Wakelock
+  video_player: ^2.8.2             # 영상 재생
+  chewie: ^1.7.4                   # 영상 플레이어 UI
+  volume_controller: ^3.1.0        # 볼륨 조절
+  screen_brightness: ^2.1.0       # 화면 밝기 조절
+
+  # 파일/이미지
+  cached_network_image: ^3.3.1     # 이미지 캐싱
+  path_provider: ^2.1.2
+  open_file: ^3.3.2
+  file_picker: ^8.0.0+1
+  permission_handler: ^11.3.0
+
+  # UI/UX
+  flutter_staggered_animations: ^1.1.1
+  shimmer: ^3.0.0                  # 로딩 효과
+  fluttertoast: ^8.2.4
+  percent_indicator: ^4.2.3
+  flutter_slidable: ^3.1.0        # 슬라이드 삭제
+
+  # 상태관리
+  provider: ^6.1.2
+
+  # 기타
+  shared_preferences: ^2.2.3      # 로그인 정보 저장
+  intl: ^0.19.0                   # 날짜 포맷
+  url_launcher: ^6.2.5
+  connectivity_plus: ^6.0.3
+  share_plus: ">=7.2.0 <10.0.0"  # 공유 시트 (카카오톡, 문자 등)
+
+dependency_overrides:
+  mime: ^1.0.6                    # share_plus와 fluttertoast 버전 충돌 해소
+  fluttertoast: 8.2.14            # 8.2.8의 Registrar 빌드 오류 회피
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
