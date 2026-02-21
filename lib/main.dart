@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +15,17 @@ import 'services/playlist_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 
+// 자체 서명 인증서 허용 (헤놀로지 HTTPS 대응)
+class _SelfSignedCertOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..badCertificateCallback = (X509Certificate cert, String host, int port) => true;
+  }
+}
+
 Future<void> main() async {
+  HttpOverrides.global = _SelfSignedCertOverrides();
   WidgetsFlutterBinding.ensureInitialized();
 
   final audioHandler = await AudioService.init(
